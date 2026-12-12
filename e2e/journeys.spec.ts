@@ -1,0 +1,104 @@
+import { expect, test } from "@playwright/test";
+
+test("dashboard shows a network summary and the empty journeys state", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Demo mode: showing saved sample data")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Network now" })).toBeVisible();
+  await expect(page.getByText(/Good service on \d+ of \d+ lines/)).toBeVisible();
+  await expect(page.getByText("Save the journeys you make most")).toBeVisible();
+  await expect(page.getByText(/Updated \d{2}:\d{2}/).first()).toBeVisible();
+});
+
+test("add, open, edit, pin and delete a saved journey", async ({ page }) => {
+  await page.goto("/journeys/new");
+
+  // Keyboard-driven autocomplete for the origin.
+  const from = page.getByRole("combobox", { name: "From" });
+  await from.fill("Blackfriars");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await from.press("Enter");
+  await expect(page.getByText("Blackfriars", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("combobox", { name: "To" }).fill("Euston");
+  await page.getByRole("option", { name: /^Euston/ }).first().click();
+
+  // Route preview from the (demo) Journey Planner, with disruption matching.
+  await expect(page.getByRole("radio").first()).toBeChecked();
+  await expect(page.getByText("Your usual route").first()).toBeVisible();
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Work trip");
+  await page.getByRole("button", { name: "Save journey" }).click();
+
+  // Journey details
+  await expect(page).toHaveURL(/\/journeys\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "Work trip" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Current journey options" })).toBeVisible();
+  await expect(page.getByText(/Severe Delays on the District line/).first()).toBeVisible();
+  await expect(page.getByText("Reported for the whole line").first()).toBeVisible();
+
+  // Dashboard + journeys list show it, with an explanation.
+  await page.goto("/");
+  const card = page.getByRole("article", { name: "Work trip" });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Major disruption")).toBeVisible();
+  await expect(card.getByRole("link", { name: "Find alternatives" })).toBeVisible();
+
+  // Alternatives
+  await card.getByRole("link", { name: "Find alternatives" }).click();
+  await expect(page.getByRole("heading", { name: "Alternative routes" })).toBeVisible();
+  await expect(page.getByText(/Your usual route is affected on/)).toBeVisible();
+
+  // Edit name
+  await page.goto("/journeys");
+  await page.getByRole("link", { name: "Edit Work trip" }).click();
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Office");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Office" })).toBeVisible();
+
+  // Pin, then delete with confirmation
+  await page.goto("/journeys");
+  await page.getByRole("button", { name: "Pin Office" }).click();
+  await expect(page.getByRole("button", { name: "Unpin Office" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Delete Office" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("No saved journeys yet")).toBeVisible();
+});
+
+test("an affected journey raises one in-app alert, not repeated", async ({ page }) => {
+  await page.goto("/journeys/new");
+  await page.getByRole("combobox", { name: "From" }).fill("Blackfriars");
+  await page.getByRole("option").first().click();
+  await page.getByRole("combobox", { name: "To" }).fill("Euston");
+  await page.getByRole("option", { name: /^Euston/ }).first().click();
+  await expect(page.getByRole("radio").first()).toBeChecked();
+  await page.getByRole("button", { name: "Save journey" }).click();
+  await expect(page).toHaveURL(/\/journeys\/[\w-]+$/);
+  await page.goto("/");
+  await expect(page.getByRole("article").first().getByText("Major disruption")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("article").first().getByText("Major disruption")).toBeVisible();
+  await page.goto("/alerts");
+  await expect(page.getByText(/major disruption/i).first()).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+});
+
+test("network status filters by mode", async ({ page }) => {
+  await page.goto("/network");
+  await expect(page.getByText(/lines with reported issues|No disruption reported/)).toBeVisible();
+  await page.getByRole("button", { name: "DLR" }).click();
+  await expect(page.getByText("DLR", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Buses" }).click();
+  await expect(page.getByLabel("Find a bus route")).toBeVisible();
+});
+
+test("live arrivals for a stop and favourites", async ({ page }) => {
+  await page.goto("/explore");
+  await page.getByRole("combobox", { name: "Station or stop" }).fill("Waterloo");
+  await page.getByRole("option", { name: /^Waterloo/ }).first().click();
+  await expect(page).toHaveURL(/\/explore\/HUBWAT/);
+  await expect(page.getByText("Demo predictions")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Waterloo Underground Station" })).toBeVisible();
+  await page.getByRole("button", { name: "Save stop" }).click();
+  await page.goto("/explore");
+  await expect(page.getByRole("link", { name: /Waterloo/ })).toBeVisible();
+});

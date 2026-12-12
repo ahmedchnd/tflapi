@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-ink: #0e1726;
+  --color-ink-soft: #334155;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-brand: #0f5c4d;
+  --color-brand-soft: #e3f1ed;
+  --color-brand-strong: #0a4237;
+
+  /* Status palette: always paired with an icon and text label. */
+  --color-good: #166534;
+  --color-good-bg: #dcfce7;
+  --color-possible: #1e40af;
+  --color-possible-bg: #dbeafe;
+  --color-minor: #92400e;
+  --color-minor-bg: #fef3c7;
+  --color-major: #9a3412;
+  --color-major-bg: #ffedd5;
+  --color-suspended: #991b1b;
+  --color-suspended-bg: #fee2e2;
+  --color-unknown: #475569;
+  --color-unknown-bg: #e2e8f0;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+  }
+  .btn-primary {
+    @apply btn bg-brand text-white hover:bg-brand-strong;
+  }
+  .btn-secondary {
+    @apply btn border border-line bg-surface text-ink hover:bg-canvas;
+  }
+  .btn-ghost {
+    @apply btn text-ink-soft hover:bg-canvas;
+  }
+  .btn-danger {
+    @apply btn bg-suspended text-white hover:bg-red-900;
+  }
+  .input {
+    @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+  .section-title {
+    @apply text-lg font-bold tracking-tight text-ink;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-slate-200;
+  }
+}
