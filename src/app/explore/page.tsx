@@ -7,6 +7,7 @@ import { ChevronRight, LocateIcon, StarIcon } from "@/components/icons";
 import { LocationSearch } from "@/components/LocationSearch";
 import { EmptyState, ErrorState, Freshness, LoadingList, PageHeader } from "@/components/states";
 import { LineChip } from "@/components/status";
+import { MapsLink } from "@/components/MapsLink";
 import { useApi, useHydrated, useStore } from "@/lib/client/hooks";
 import { modeLabel } from "@/lib/domain/status";
 import type { Location, StopSummary } from "@/lib/domain/types";
@@ -63,8 +64,8 @@ function Nearby() {
           ) : (
             <ul className="divide-y divide-line">
               {nearby.data.slice(0, 15).map((s) => (
-                <li key={s.id}>
-                  <Link href={`/explore/${s.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:bg-canvas">
+                <li key={s.id} className="flex items-center gap-2">
+                  <Link href={`/explore/${s.id}`} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2.5 hover:bg-canvas">
                     <div className="min-w-0">
                       <p className="font-semibold">
                         {s.name} {s.indicator && <span className="text-sm font-normal text-muted">{s.indicator}</span>}
@@ -75,8 +76,14 @@ function Nearby() {
                         ))}
                       </div>
                     </div>
-                    <span className="shrink-0 text-sm text-muted">{s.distanceMetres != null ? `${Math.round(s.distanceMetres)} m` : ""}</span>
+                    <span className="flex shrink-0 flex-col items-end text-sm">
+                      <span className="text-muted">{s.distanceMetres != null ? `${Math.round(s.distanceMetres)} m` : ""}</span>
+                      <span className="inline-flex items-center font-semibold text-brand">
+                        Live times <ChevronRight width={14} height={14} />
+                      </span>
+                    </span>
                   </Link>
+                  <MapsLink lat={s.lat} lon={s.lon} name={s.name} />
                 </li>
               ))}
             </ul>

@@ -42,8 +42,10 @@ It's built to answer three questions within seconds:
 | **Leaving now?** | Next departures from the stop where your usual route boards, filtered to the line(s) you use and, where the route data allows, to your direction of travel. Departures leaving before you could walk to the stop are dimmed. Refreshes every 30 s. |
 | **Planned works (next 7 days)** | Each journey lists TfL's planned changes on its lines for the coming week. Changes that overlap one of your usual trips are flagged. The Network screen has a "Planned · next 7 days" view. |
 | **Alternatives** | Fresh options requested three ways (least time, fewest changes, least walking), merged and de-duplicated. You can sort by least disrupted, fastest, fewest changes or least walking. Trade-offs are explained in plain English, and "Avoids affected lines" only appears when the returned route data shows the option doesn't use those lines. |
+| **Your lines** | Choose the Tube, rail, river and bus lines you use (`/network/my-lines`). Network now on the home screen then shows all of them, good service included, worst first, plus a link to any other lines with issues. "All lines" always opens the full Network screen. Stored on the device. |
 | **Network status** | Filter by mode, show only lines with issues, and expand a line to see TfL's reason, category and validity period. Buses (about 700 routes) load on demand, listing those with issues plus a route search. National Rail is shown at operator level, with a scope note. |
 | **Live arrivals** | Search any station, stop or pier. Hubs are resolved to their child stations and stops. Arrivals are grouped by stop and platform, with countdown, expected time, destination, direction and current location. Data refreshes automatically every 30 seconds while the page is visible and is clearly labelled as live. |
+| **Google Maps** | Nearby stops and stop pages have a button that opens the stop's published coordinates in Google Maps (the app on phones). Your own location is never sent. |
 | **Favourite stops** | Save stops and reopen them from the Explore screen. |
 | **Nearby** | Optional. Location is requested only when you tap "Use my location", coordinates are rounded to about 100 m, and they're never logged. Manual search always works. |
 | **In-app alerts** | An alert centre with an unread badge. Alerts are raised when a saved journey becomes affected, escalates to major or suspended, or improves. Each journey's assessment is fingerprinted, so an unchanged incident never repeats. Every alert type can be turned on or off in Settings. |
@@ -111,7 +113,8 @@ src/
 │  ├─ page.tsx                   Home dashboard
 │  ├─ journeys/…                 List, new, [id] details, [id]/edit, [id]/alternatives
 │  ├─ explore/…                  Arrivals search, favourites, nearby; [stopId] arrivals board
-│  ├─ network/ alerts/ settings/
+│  ├─ network/                   Network status; my-lines/ line picker
+│  ├─ alerts/ settings/
 │  └─ api/
 │     ├─ status/                 GET ?modes=… | ?lines=… [&upcoming=1–14 days]
 │     ├─ search/                 GET ?q=…

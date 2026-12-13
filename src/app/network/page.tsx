@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { RAIL_MODES } from "@/components/NetworkSummary";
@@ -25,9 +26,9 @@ const FILTERS = [
 
 type FilterKey = (typeof FILTERS)[number]["key"];
 
-function LineRow({ line }: { line: LineStatus }) {
-  const current = line.statuses.filter((s) => s.isNow);
-  const shown = current.length ? current : line.statuses;
+function LineRow({ line, planned }: { line: LineStatus; planned: boolean }) {
+  // In the "Now" view, future entries (isNow: false) never stand in for the current status.
+  const shown = planned ? line.statuses : line.statuses.filter((s) => s.isNow);
   const hasDetail = shown.some((s) => s.reason);
   return (
     <li className="py-3">
@@ -38,6 +39,7 @@ function LineRow({ line }: { line: LineStatus }) {
             <span className="text-xs text-muted">{modeLabel(line.modeName)}</span>
           </span>
           <span className="flex flex-wrap items-center gap-1.5">
+            {shown.length === 0 && <LevelBadge level={line.worstLevel} text={line.worstLevel === "good" ? "Good Service" : undefined} />}
             {/* TfL can list the same status once per date range; show each badge once. */}
             {shown
               .filter((s, i) => shown.findIndex((o) => o.description === s.description && o.level === s.level) === i)
@@ -116,6 +118,11 @@ function NetworkView() {
       <PageHeader
         title="Network status"
         subtitle="Live line status from TfL's Unified API."
+        actions={
+          <Link href="/network/my-lines" className="btn-secondary">
+            Choose your lines
+          </Link>
+        }
       />
 
       <div role="group" aria-label="Filter by mode" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
@@ -207,7 +214,7 @@ function NetworkView() {
           ) : (
             <ul className="divide-y divide-line">
               {lines.map((l) => (
-                <LineRow key={l.lineId} line={l} />
+                <LineRow key={l.lineId} line={l} planned={planned} />
               ))}
             </ul>
           )}

@@ -93,3 +93,6 @@ export const StatusGlyph = ({ kind, ...p }: P & { kind: "good" | "possible" | "m
       return <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01" /></svg>;
   }
 };
+export const MapPinIcon = (p: P) => (
+  <svg {...base(p)}><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+);

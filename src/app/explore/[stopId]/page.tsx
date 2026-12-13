@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { StarIcon } from "@/components/icons";
+import { MapsLink } from "@/components/MapsLink";
 import { EmptyState, ErrorState, Freshness, LoadingList, PageHeader, Warnings } from "@/components/states";
 import { LineChip } from "@/components/status";
 import { useApi, useHydrated, useNow, useStore } from "@/lib/client/hooks";
@@ -92,6 +93,8 @@ export default function StopPage() {
           </>
         }
         actions={
+          <>
+          <MapsLink lat={data.stop.lat} lon={data.stop.lon} name={data.stop.name} label="Google Maps" />
           <button
             type="button"
             className={`btn-secondary ${isFav ? "border-brand text-brand" : ""}`}
@@ -102,6 +105,7 @@ export default function StopPage() {
           >
             <StarIcon width={18} height={18} fill={isFav ? "currentColor" : "none"} /> {isFav ? "Saved" : "Save stop"}
           </button>
+          </>
         }
       />
 

@@ -93,3 +93,28 @@ export const alertState = new Store<AlertState>("alerts", AlertStateSchema as z.
 });
 
 export const MAX_ALERTS = 50;
+
+// ---------------------------------------------------------------- My lines
+
+/** Lines and bus routes the user chose to see first in "Network now". */
+export interface MyLine {
+  id: string;
+  name: string;
+  mode: string;
+}
+
+export const MAX_MY_LINES = 40; // matches the /api/status?lines= limit
+
+const MyLineSchema = z.object({ id: z.string().max(64), name: z.string().max(100), mode: z.string().max(40) });
+
+export const myLines = new Store<MyLine[]>("my-lines", z.array(MyLineSchema).max(MAX_MY_LINES), []);
+
+export function toggleMyLine(line: MyLine) {
+  myLines.set((list) =>
+    list.some((l) => l.id === line.id)
+      ? list.filter((l) => l.id !== line.id)
+      : list.length >= MAX_MY_LINES
+        ? list
+        : [...list, line],
+  );
+}

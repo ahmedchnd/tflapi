@@ -142,3 +142,34 @@ test("network status shows planned works for the next 7 days", async ({ page }) 
   await page.getByRole("button", { name: "Now", exact: true }).click();
   await expect(page.getByText(/lines with reported issues|No disruption reported/)).toBeVisible();
 });
+
+test("choose your lines for Network now; every line is still under All lines", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Choose lines" }).click();
+  await expect(page.getByRole("heading", { name: "Choose your lines" })).toBeVisible();
+  const tube = page.getByRole("group", { name: "Underground" });
+  await tube.getByRole("button", { name: /District/ }).click();
+  await tube.getByRole("button", { name: /Victoria/ }).click();
+  await expect(tube.getByRole("button", { name: /District/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("link", { name: "Done" }).click();
+
+  const mine = page.getByRole("list", { name: "Your lines" });
+  await expect(mine.getByRole("listitem")).toHaveCount(2);
+  await expect(mine.getByText("District", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit lines" })).toBeVisible();
+  await page.getByRole("link", { name: /All lines/ }).click();
+  await expect(page.getByRole("heading", { name: "Network status" })).toBeVisible();
+
+  // Removing all lines restores the whole-network summary.
+  await page.goto("/network/my-lines");
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await page.goto("/");
+  await expect(page.getByText(/Good service on \d+ of \d+ lines/)).toBeVisible();
+});
+
+test("a stop page links to its location in Google Maps", async ({ page }) => {
+  await page.goto("/explore/HUBWAT");
+  const maps = page.getByRole("link", { name: /in Google Maps/ });
+  await expect(maps).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=51\.\d+,-0\.\d+$/);
+  await expect(maps).toHaveAttribute("target", "_blank");
+});
