@@ -15,11 +15,21 @@ import journeyWaterlooEuston from "./fixtures/journeys/1000254_1000077.json";
 import searchFixture from "./fixtures/search.json";
 import statusFixture from "./fixtures/status.json";
 import stopWaterloo from "./fixtures/stop-HUBWAT.json";
+import upcomingFixture from "./fixtures/upcoming.json";
+import seqBakerloo from "./fixtures/sequences/bakerloo.json";
+import seqCentral from "./fixtures/sequences/central.json";
+import seqDistrict from "./fixtures/sequences/district.json";
+import seqElizabeth from "./fixtures/sequences/elizabeth.json";
+import seqNorthern from "./fixtures/sequences/northern.json";
+import seqPiccadilly from "./fixtures/sequences/piccadilly.json";
+import seqVictoria from "./fixtures/sequences/victoria.json";
+import type { RouteSequence } from "@/lib/domain/sections";
 import {
   parseArrivals,
   parseItinerary,
   parseLineStatuses,
   parseNearby,
+  parseRouteSequence,
   parseStopDetail,
   parseStopSearch,
   type StopDetail,
@@ -97,4 +107,25 @@ export function nearby(lat: number, lon: number, radius: number): StopSummary[] 
       }))
       .filter((s) => s.distance <= Math.max(radius, 3000)),
   });
+}
+
+const SEQUENCES: Record<string, unknown> = {
+  bakerloo: seqBakerloo,
+  central: seqCentral,
+  district: seqDistrict,
+  elizabeth: seqElizabeth,
+  northern: seqNorthern,
+  piccadilly: seqPiccadilly,
+  victoria: seqVictoria,
+};
+
+export function sequence(lineId: string): RouteSequence {
+  const s = SEQUENCES[lineId];
+  if (!s) throw new TflError("NOT_FOUND", "No demo route sequence for this line.");
+  return parseRouteSequence(s);
+}
+
+/** Planned works recorded on 13 Dec 2026 for the following week. */
+export function upcoming(ids: string[]): LineStatus[] {
+  return parseLineStatuses(upcomingFixture).filter((l) => ids.includes(l.lineId));
 }

@@ -121,7 +121,6 @@ export function assessRoute(
         if (!entry.isNow || entry.level === "good") continue;
         const key = issueFingerprint([lineId, entry.description, entry.reason]);
         if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
 
         const lineName = status.lineName || leg.lineNames[idx] || lineId;
         const named = lineLabel(lineName, status.modeName || leg.mode);
@@ -133,7 +132,34 @@ export function assessRoute(
         const affectedKeys = entry.affectedStopIds.map(stopKey);
         const touchesRouteStops = affectedKeys.some((k) => legStopKeys.has(k));
 
-        if (entry.level === "info") {
+        // Section-aware matching (see sections.ts). Only trusted when the leg's
+        // full stop list is known; otherwise fall through to the cautious rules.
+        const section = entry.section;
+        const legEnds = [leg.stopIds[0], leg.stopIds[leg.stopIds.length - 1]].filter(Boolean).map(stopKey);
+        const closedHere = (section?.closedStopIds ?? []).map(stopKey).filter((k) => legEnds.includes(k));
+        const knowsPath = leg.stopIds.length >= 3;
+        const sectionKeys =
+          section?.resolved && section.stopIds.length > 0 && knowsPath ? new Set(section.stopIds.map(stopKey)) : null;
+        const inSection = sectionKeys ? [...legStopKeys].filter((k) => sectionKeys.has(k)).length : 0;
+
+        if (closedHere.length > 0 && section) {
+          confidence = "confirmed";
+          impact = worseImpact(levelImpact, "major");
+          const names = section.closedNames.join(", ");
+          explanation = `TfL says ${names} ${section.closedNames.length === 1 ? "is" : "are"} closed, and this route gets on or off the ${named} there.`;
+        } else if (sectionKeys && inSection === 0) {
+          const note = `${entry.description} on the ${named} ${section!.text}. That's not the part of the line this route uses.`;
+          if (!notes.includes(note)) notes.push(note);
+          continue;
+        } else if (sectionKeys && inSection === 1) {
+          confidence = "uncertain";
+          impact = "possible";
+          explanation = `TfL reports "${entry.description}" on the ${named} ${section!.text}. This route only touches the edge of that section, so it may not be affected.`;
+        } else if (sectionKeys) {
+          confidence = "confirmed";
+          impact = entry.level === "info" ? "possible" : levelImpact;
+          explanation = `TfL reports "${entry.description}" on the ${named} ${section!.text}, and this route travels through that section.`;
+        } else if (entry.level === "info") {
           confidence = "uncertain";
           impact = "possible";
           explanation = `TfL reports "${entry.description}" on the ${named}, which this route uses. It may not affect your trip.`;
@@ -161,6 +187,7 @@ export function assessRoute(
           explanation += " This leg can also be made on another service without a reported problem.";
         }
 
+        seenKeys.add(key);
         issues.push({
           key,
           lineId,

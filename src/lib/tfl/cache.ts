@@ -89,6 +89,8 @@ export const TTL = {
   stop: { ttlMs: 24 * 3600_000, staleMs: 7 * 24 * 3600_000 },
   arrivals: { ttlMs: 20_000, staleMs: 0 }, // stale predictions are worse than none
   nearby: { ttlMs: 10 * 60_000, staleMs: 60 * 60_000 },
+  sequence: { ttlMs: 24 * 3600_000, staleMs: 7 * 24 * 3600_000 }, // route stop order rarely changes
+  upcoming: { ttlMs: 30 * 60_000, staleMs: 6 * 3600_000 }, // planned works are published days ahead
 } as const;
 
 declare global {

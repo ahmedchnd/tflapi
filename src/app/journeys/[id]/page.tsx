@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { DeparturesPanel, boardingPoint } from "@/components/Departures";
 import { EditIcon } from "@/components/icons";
+import { UpcomingList } from "@/components/Upcoming";
 import { RouteSummary } from "@/components/JourneyCard";
 import { planUrl } from "@/components/JourneyForm";
 import { AssessmentPanel, RouteOptionCard } from "@/components/RouteOption";
@@ -12,6 +14,7 @@ import { LevelBadge, LineChip } from "@/components/status";
 import { useApi, useHydrated, useSavedJourneys } from "@/lib/client/hooks";
 import { useSavedJourneyStatuses } from "@/lib/client/journeyStatus";
 import type { JourneyPlanData } from "@/lib/domain/api-types";
+import { describeSchedule, describeTrip, nextOccurrence, plannerDateTime } from "@/lib/domain/schedule";
 import { LEVEL_RANK, modeLabel } from "@/lib/domain/status";
 import type { SavedJourney } from "@/lib/domain/types";
 import { journeys, journeyTitle, snapshotFromOption } from "@/lib/storage/journeys";
@@ -20,9 +23,12 @@ import { dateTime } from "@/lib/ui/format";
 function JourneyDetails({ journey }: { journey: SavedJourney }) {
   const title = journeyTitle(journey);
   const single = useMemo(() => [journey], [journey]);
-  const { byJourney, status } = useSavedJourneyStatuses(single);
+  const { byJourney, status, upcoming } = useSavedJourneyStatuses(single);
   const usual = byJourney[journey.id];
-  const plan = useApi<JourneyPlanData>(planUrl(journey.origin, journey.destination, journey.modes));
+  const [planFor, setPlanFor] = useState<"now" | "next">("now");
+  const nextTrip = useMemo(() => (journey.schedule ? nextOccurrence(journey.schedule) : undefined), [journey.schedule]);
+  const at = planFor === "next" && nextTrip ? plannerDateTime(nextTrip) : undefined;
+  const plan = useApi<JourneyPlanData>(planUrl(journey.origin, journey.destination, journey.modes, undefined, at));
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const data = plan.data?.kind === "options" ? plan.data : null;
@@ -45,6 +51,7 @@ function JourneyDetails({ journey }: { journey: SavedJourney }) {
           <>
             {journey.origin.name} → {journey.destination.name}
             {journey.modes.length > 0 && <span className="block text-xs text-muted">Preferred: {journey.modes.map(modeLabel).join(", ")}</span>}
+            {journey.schedule && <span className="block text-xs text-muted">Usually: {describeSchedule(journey.schedule)}</span>}
           </>
         }
         actions={
@@ -87,13 +94,71 @@ function JourneyDetails({ journey }: { journey: SavedJourney }) {
         )}
       </section>
 
+      {boardingPoint(journey) && (
+        <section className="card space-y-2 p-4 sm:p-5" aria-labelledby="leaving-heading">
+          <h2 id="leaving-heading" className="section-title">
+            Leaving now?
+          </h2>
+          <DeparturesPanel journey={journey} />
+        </section>
+      )}
+
+      <section className="card space-y-3 p-4 sm:p-5" aria-labelledby="planned-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="planned-heading" className="section-title">
+            Coming up in the next 7 days
+          </h2>
+          <Freshness meta={upcoming.meta} refreshing={upcoming.refreshing} onRefresh={upcoming.refresh} label="Checked" staleAfterS={3600} error={upcoming.error} />
+        </div>
+        {!journey.usualRoute ? (
+          <p className="text-sm text-ink-soft">Choose a usual route below to check planned works on its lines.</p>
+        ) : upcoming.loading ? (
+          <LoadingList count={1} label="Checking planned works" />
+        ) : upcoming.error && !upcoming.data ? (
+          <ErrorState error={upcoming.error} onRetry={upcoming.refresh} compact context="Planned works couldn't be checked." />
+        ) : (
+          <UpcomingList items={usual?.upcoming ?? []} hasSchedule={Boolean(journey.schedule)} />
+        )}
+        {journey.usualRoute && !journey.schedule && (
+          <p className="text-xs text-muted">
+            <Link href={`/journeys/${journey.id}/edit`} className="font-semibold text-brand underline">Add your usual travel time</Link> to see which
+            planned changes overlap your trips.
+          </p>
+        )}
+      </section>
+
       <section className="space-y-3" aria-labelledby="options-heading" aria-busy={plan.loading || plan.refreshing}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="options-heading" className="section-title">
-            Current journey options
+            {at && nextTrip ? `Options for your next trip (${describeTrip(nextTrip)})` : "Current journey options"}
           </h2>
           <Freshness meta={plan.meta} refreshing={plan.refreshing} onRefresh={plan.refresh} label="Planned" error={plan.error} />
         </div>
+        {nextTrip && (
+          <div role="group" aria-label="Plan for" className="flex flex-wrap gap-2">
+            {(
+              [
+                ["now", "Leaving now"],
+                ["next", `Next usual trip · ${describeTrip(nextTrip)}`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={planFor === k}
+                onClick={() => setPlanFor(k)}
+                className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${planFor === k ? "border-brand bg-brand-soft text-brand-strong" : "border-line bg-surface"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {at && (
+          <p className="text-xs text-muted">
+            Routes and times are TfL&apos;s plan for that time. Disruption badges reflect live status now; planned changes for that time are listed above.
+          </p>
+        )}
         <Warnings warnings={plan.meta?.warnings} />
         {savedNotice && (
           <p role="status" className="rounded-xl bg-good-bg px-3 py-2 text-sm font-semibold text-good">

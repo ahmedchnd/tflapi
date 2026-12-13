@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { describeSchedule } from "@/lib/domain/schedule";
+import { clock } from "@/lib/ui/format";
+import { DeparturesPanel, boardingPoint } from "./Departures";
+import { UpcomingSummary } from "./Upcoming";
 import type { SavedJourneyStatus } from "@/lib/client/journeyStatus";
 import type { SavedJourney } from "@/lib/domain/types";
 import { journeyTitle } from "@/lib/storage/journeys";
@@ -46,8 +50,18 @@ export function JourneyCard({
 }) {
   const a = status?.assessment;
   const title = journeyTitle(journey);
+  const upNext = status?.upNextAt;
+  const [showDeps, setShowDeps] = useState<boolean | null>(null);
+  const depsOpen = showDeps ?? Boolean(upNext); // open automatically when the trip is up next
+  const canShowDeps = Boolean(boardingPoint(journey));
   return (
-    <article className="card flex flex-col gap-3 p-4" aria-label={title}>
+    <article className={`card flex flex-col gap-3 p-4 ${upNext ? "border-brand ring-1 ring-brand/30" : ""}`} aria-label={title}>
+      {(upNext || journey.schedule) && (
+        <p className="-mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold">
+          {upNext && <span className="rounded-full bg-brand px-2 py-0.5 text-white">Up next · {clock(upNext)}</span>}
+          {journey.schedule && <span className="text-muted">{describeSchedule(journey.schedule)}</span>}
+        </p>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 truncate text-base font-bold">
@@ -88,8 +102,19 @@ export function JourneyCard({
         )}
       </div>
 
+      {status?.upcoming && <UpcomingSummary items={status.upcoming} hasSchedule={Boolean(journey.schedule)} />}
+
+      {depsOpen && canShowDeps && <DeparturesPanel journey={journey} />}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1">{controls}</div>
+        <div className="flex flex-wrap gap-1">
+          {controls}
+          {canShowDeps && (
+            <button type="button" className="btn-ghost min-h-10 px-2 text-xs" aria-expanded={depsOpen} onClick={() => setShowDeps(!depsOpen)}>
+              {depsOpen ? "Hide departures" : "Leaving now?"}
+            </button>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           {a && a.impact !== "good" && a.impact !== "unknown" && (
             <Link href={`/journeys/${journey.id}/alternatives`} className="btn-secondary min-h-10 text-xs">

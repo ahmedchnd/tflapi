@@ -102,3 +102,43 @@ test("live arrivals for a stop and favourites", async ({ page }) => {
   await page.goto("/explore");
   await expect(page.getByRole("link", { name: /Waterloo/ })).toBeVisible();
 });
+
+test("a journey with a usual time is 'up next' with departures and planned works", async ({ page }) => {
+  // Usual time = 15 minutes from now (London), every day, so it is always "up next".
+  const soon = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).format(
+    new Date(Date.now() + 15 * 60_000),
+  );
+  await page.goto("/journeys/new");
+  await page.getByRole("combobox", { name: "From" }).fill("Waterloo");
+  await page.getByRole("option", { name: /^Waterloo/ }).first().click();
+  await page.getByRole("combobox", { name: "To" }).fill("Euston");
+  await page.getByRole("option", { name: /^Euston/ }).first().click();
+  await expect(page.getByRole("radio").first()).toBeChecked();
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Commute");
+  await page.getByLabel("I make this journey at a regular time").check();
+  const days = page.getByRole("group", { name: "Days" });
+  for (const d of ["Sat", "Sun"]) {
+    const b = days.getByRole("button", { name: d });
+    if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
+  }
+  await page.getByLabel("Usual departure time").fill(soon);
+  await page.getByRole("button", { name: "Save journey" }).click();
+  await expect(page).toHaveURL(/\/journeys\/[\w-]+$/);
+  await expect(page.getByText(`Usually: Every day · ${soon}`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Leaving now?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Coming up in the next 7 days/ })).toBeVisible();
+
+  await page.goto("/");
+  const card = page.getByRole("article", { name: "Commute" });
+  await expect(card.getByText(`Up next · ${soon}`)).toBeVisible();
+  await expect(card.getByText(/Next Northern line departures/)).toBeVisible();
+  await expect(card.getByRole("button", { name: "Hide departures" })).toBeVisible();
+});
+
+test("network status shows planned works for the next 7 days", async ({ page }) => {
+  await page.goto("/network");
+  await page.getByRole("button", { name: /Planned · next 7 days/ }).click();
+  await expect(page.getByText(/Planned changes on \d+ lines? in the next 7 days/)).toBeVisible();
+  await page.getByRole("button", { name: "Now", exact: true }).click();
+  await expect(page.getByText(/lines with reported issues|No disruption reported/)).toBeVisible();
+});

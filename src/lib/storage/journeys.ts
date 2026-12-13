@@ -3,7 +3,7 @@
  * the Store so it can be unit tested and reused by a future cloud backend.
  */
 import { z } from "zod";
-import type { Location, RouteOption, RouteSnapshot, SavedJourney } from "@/lib/domain/types";
+import type { JourneySchedule, Location, RouteOption, RouteSnapshot, SavedJourney } from "@/lib/domain/types";
 import { Store, type KeyValueBackend, defaultBackend } from "./store";
 
 const LocationSchema = z.object({
@@ -31,6 +31,7 @@ const SnapshotSchema = z.object({
       lineNames: z.array(z.string()),
       stopIds: z.array(z.string()),
       summary: z.string(),
+      durationMinutes: z.number().optional(),
     }),
   ),
 });
@@ -49,6 +50,12 @@ export const SavedJourneySchema = z.object({
   usualRoute: SnapshotSchema.optional(),
   otherRoutes: z.array(SnapshotSchema).optional(),
   routeSnapshotAt: z.string().optional(),
+  schedule: z
+    .object({
+      days: z.array(z.number().int().min(1).max(7)).min(1),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    })
+    .optional(),
 });
 
 /** Invalid entries are dropped individually rather than wiping the whole list. */
@@ -68,6 +75,8 @@ export interface JourneyInput {
   pinned?: boolean;
   usualRoute?: RouteSnapshot;
   otherRoutes?: RouteSnapshot[];
+  /** Pass null when editing to remove a schedule. */
+  schedule?: JourneySchedule | null;
 }
 
 export function newId(): string {
@@ -112,6 +121,7 @@ export function addJourney(list: SavedJourney[], input: JourneyInput, now = new 
     usualRoute: input.usualRoute,
     otherRoutes: input.otherRoutes?.slice(0, 3),
     routeSnapshotAt: input.usualRoute ? ts : undefined,
+    schedule: input.schedule ?? undefined,
   };
   return [...list, journey];
 }
@@ -132,6 +142,7 @@ export function updateJourney(
       ...(patch.destination ? { destination: patch.destination } : {}),
       ...(patch.modes ? { modes: patch.modes } : {}),
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+      ...("schedule" in patch ? { schedule: patch.schedule ?? undefined } : {}),
       updatedAt: now.toISOString(),
     };
     const endpointsChanged =
@@ -190,6 +201,7 @@ export function snapshotFromOption(option: RouteOption): RouteSnapshot {
       lineNames: l.lineNames,
       stopIds: l.stops.map((s) => s.id).filter((x): x is string => Boolean(x)),
       summary: l.summary,
+      durationMinutes: l.durationMinutes,
     })),
   };
 }

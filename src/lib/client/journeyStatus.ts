@@ -3,15 +3,21 @@
 import { useEffect, useMemo } from "react";
 import { deriveAlerts } from "@/lib/domain/alerts";
 import { assessRoute, routeFromSnapshot } from "@/lib/domain/matching";
+import { upNextAt } from "@/lib/domain/schedule";
+import { assessUpcoming, type UpcomingImpact } from "@/lib/domain/upcoming";
 import type { LineStatus, RouteAssessment, SavedJourney } from "@/lib/domain/types";
 import { journeyTitle } from "@/lib/storage/journeys";
 import { alertState, MAX_ALERTS, settings } from "@/lib/storage/prefs";
-import { useApi } from "./hooks";
+import { useApi, useNow } from "./hooks";
 
 export interface SavedJourneyStatus {
   assessment: RouteAssessment | null;
   /** True when one of the other routes seen at save time avoids every disrupted line. */
   alternativeMayExist: boolean;
+  /** Planned works / announced events in the next 7 days that affect the usual route. */
+  upcoming: UpcomingImpact[];
+  /** Set when the journey's usual trip is within the next 90 minutes (or started <20 min ago). */
+  upNextAt?: Date;
 }
 
 /**
@@ -32,16 +38,25 @@ export function useSavedJourneyStatuses(list: SavedJourney[]) {
     refreshIntervalMs: 120_000,
   });
 
+  // Planned works change slowly; TfL publishes them days ahead.
+  const upcoming = useApi<LineStatus[]>(lineIds.length ? `/api/status?lines=${lineIds.join(",")}&upcoming=7` : null, {
+    refreshIntervalMs: 30 * 60_000,
+  });
+  const minute = Math.floor(useNow(60_000) / 60_000);
+
   const byJourney = useMemo(() => {
     const out: Record<string, SavedJourneyStatus> = {};
+    const now = new Date(minute * 60_000);
     for (const j of list) {
+      const base = { upNextAt: upNextAt(j.schedule, now), upcoming: [] as UpcomingImpact[] };
       if (!j.usualRoute) {
-        out[j.id] = { assessment: null, alternativeMayExist: false };
+        out[j.id] = { ...base, assessment: null, alternativeMayExist: false };
         continue;
       }
+      base.upcoming = assessUpcoming(routeFromSnapshot(j.usualRoute), upcoming.data, j.schedule, now);
       const statuses = status.data ?? (status.error ? null : undefined);
       if (statuses === undefined) {
-        out[j.id] = { assessment: null, alternativeMayExist: false };
+        out[j.id] = { ...base, assessment: null, alternativeMayExist: false };
         continue;
       }
       const assessment = assessRoute(routeFromSnapshot(j.usualRoute), statuses);
@@ -49,10 +64,10 @@ export function useSavedJourneyStatuses(list: SavedJourney[]) {
       const alternativeMayExist =
         disrupted.length > 0 &&
         (j.otherRoutes ?? []).some((r) => r.lineIds.length > 0 && !r.lineIds.some((id) => disrupted.includes(id)));
-      out[j.id] = { assessment, alternativeMayExist };
+      out[j.id] = { ...base, assessment, alternativeMayExist };
     }
     return out;
-  }, [list, status.data, status.error]);
+  }, [list, status.data, status.error, upcoming.data, minute]);
 
   // Raise in-app alerts when a journey's assessment changes (deduplicated by fingerprint).
   useEffect(() => {
@@ -71,5 +86,5 @@ export function useSavedJourneyStatuses(list: SavedJourney[]) {
     });
   }, [byJourney, list, status.data, status.meta?.stale]);
 
-  return { byJourney, status, lineIdsChecked: lineIds };
+  return { byJourney, status, upcoming, lineIdsChecked: lineIds };
 }

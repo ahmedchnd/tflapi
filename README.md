@@ -38,6 +38,9 @@ It's built to answer three questions within seconds:
 | **Saved journeys** | Add, edit, rename, add notes, set preferred modes, pin, reorder (up/down within the pinned and unpinned groups), and delete with confirmation. The same origin or destination can be saved more than once. |
 | **Add journey flow** | Accessible autocomplete (ARIA combobox, keyboard support) backed by TfL StopPoint search, with modes, zone and "towards" shown to tell similar stops apart. Postcodes and the current location (only after you tap the button) are also supported. A live route preview from the Journey Planner lets you pick your *usual route*. Handles TfL disambiguation responses. You can still save if the preview fails. |
 | **Journey details** | Live status of your usual route, current TfL options (duration, times, changes, walking, PAYG fare, step-by-step legs and stops), per-option disruption assessment, Journey Planner notices, and the general status of every line involved. Any option can be set as your usual route. |
+| **Usual times ("Up next")** | Optionally give a journey the days and time you usually travel (London time, GMT and BST handled). From 90 minutes before until 20 minutes after that time, the journey moves to the top of the dashboard with an "Up next" badge and its departures already open. The details page can plan for your next usual trip (`timeIs=Departing`) as well as for leaving now. |
+| **Leaving now?** | Next departures from the stop where your usual route boards, filtered to the line(s) you use and, where the route data allows, to your direction of travel. Departures leaving before you could walk to the stop are dimmed. Refreshes every 30 s. |
+| **Planned works (next 7 days)** | Each journey lists TfL's planned changes on its lines for the coming week. Changes that overlap one of your usual trips are flagged. The Network screen has a "Planned · next 7 days" view. |
 | **Alternatives** | Fresh options requested three ways (least time, fewest changes, least walking), merged and de-duplicated. You can sort by least disrupted, fastest, fewest changes or least walking. Trade-offs are explained in plain English, and "Avoids affected lines" only appears when the returned route data shows the option doesn't use those lines. |
 | **Network status** | Filter by mode, show only lines with issues, and expand a line to see TfL's reason, category and validity period. Buses (about 700 routes) load on demand, listing those with issues plus a route search. National Rail is shown at operator level, with a scope note. |
 | **Live arrivals** | Search any station, stop or pier. Hubs are resolved to their child stations and stops. Arrivals are grouped by stop and platform, with countdown, expected time, destination, direction and current location. Data refreshes automatically every 30 seconds while the page is visible and is clearly labelled as live. |
@@ -110,9 +113,10 @@ src/
 │  ├─ explore/…                  Arrivals search, favourites, nearby; [stopId] arrivals board
 │  ├─ network/ alerts/ settings/
 │  └─ api/
-│     ├─ status/                 GET ?modes=… | ?lines=…
+│     ├─ status/                 GET ?modes=… | ?lines=… [&upcoming=1–14 days]
 │     ├─ search/                 GET ?q=…
-│     ├─ journey/                GET ?from&to&modes&pref → options + live status + assessments
+│     ├─ journey/                GET ?from&to&modes&pref[&date=yyyyMMdd&time=HHmm] → options + status + assessments
+│     ├─ departures/             GET ?stop&lines[&next&mode] → next departures, direction-filtered
 │     ├─ stops/[id]/             GET arrivals board (hub → child stops)
 │     ├─ nearby/                 GET ?lat&lon&radius
 │     └─ health/                 GET configuration status (no secrets)
@@ -130,6 +134,9 @@ src/
    │  ├─ types.ts                Domain models
    │  ├─ status.ts               TfL severity → normalised level and impact
    │  ├─ matching.ts             Disruption matching and classification
+   │  ├─ sections.ts             Parse "between A and B" / closed stations; resolve against route sequences
+   │  ├─ schedule.ts             Usual days/times in London time, "up next", next occurrence
+   │  ├─ upcoming.ts             Planned works for a route, overlap with usual trips
    │  ├─ alternatives.ts         Option ranking and trade-off text
    │  └─ alerts.ts               Alert derivation with fingerprint de-duplication
    ├─ storage/                   ── Persistence (device-local)
@@ -155,6 +162,8 @@ Each endpoint was checked against the live API and the published Swagger spec (<
 | `GET /StopPoint/{id}` | Resolving hubs and clusters into child stations and stops for arrivals |
 | `GET /StopPoint/{id}/Arrivals` | Live arrivals |
 | `GET /StopPoint?lat&lon&radius&stopTypes&modes` | Nearby stops |
+| `GET /Line/{id}/Route/Sequence/outbound` | Ordered stations per branch, used to resolve "between A and B" sections and the direction of travel for departures (rail modes only) |
+| `GET /Line/{ids}/Status/{yyyy-MM-dd}/to/{yyyy-MM-dd}` | Planned works for the next 7 days (entries with `isNow: false` and `validityPeriods`) |
 
 Observations from real responses that shaped the implementation:
 
@@ -162,6 +171,9 @@ Observations from real responses that shaped the implementation:
 - `disruption.affectedStops` and `affectedRoutes` are **usually empty** in line status, so stop-level confirmation is often impossible. This is why the "possible impact" class exists.
 - Journey Planner legs set `isDisrupted: true` even for information-only station notices, such as step-free access. The app ignores that flag and classifies each attached disruption by its `category` instead.
 - Hub IDs such as `HUBWAT` return **no arrivals**. Arrivals come from child stations and stops.
+- Route Sequence `stations` use hub IDs (for example `HUBWAT`), while `orderedLineRoutes[].naptanIds` use station IDs. The app reads `stopPointSequences[].stopPoint` to map between them.
+- Arrivals `direction` (`outbound`/`inbound`) follows the same order as `Route/Sequence/outbound`. This lets departures be filtered to the way you're travelling.
+- The date-range status endpoint returns future events (for example a Tube strike reported as "Special Service") with `isNow: false`.
 - National Rail-only stations rarely have TfL predictions, so they're queried last.
 
 ## Disruption matching
@@ -176,12 +188,15 @@ Observations from real responses that shaped the implementation:
 | --- | --- | --- |
 | **Confirmed on this route** | TfL lists an affected stop that the leg serves. NaPTAN station and platform IDs are both matched. | Severity of the status |
 | **Reported for the whole line** | The status has no section qualifier, so it applies to the whole line, which the route uses. | Severity of the status |
-| **May not affect this route** | "Part Suspended/Closure", reasons with "between A and B", info-level statuses (for example "Special Service"), Journey Planner notices, or a leg that also has an undisrupted alternative service | **Possible impact** |
+| **Confirmed on this route** (section) | The reason names a section ("between A and B", "X, Y and Z stations are closed") that resolves against the line's Route Sequence, and the route travels through at least two of its stations, or boards or alights at a closed station | Severity of the status (at least major for a closed station) |
+| **May not affect this route** | A section the route only touches at its edge, a section that can't be resolved (unknown wording or station names), "Part Suspended/Closure" without a resolvable section, info-level statuses (for example "Special Service"), Journey Planner notices, or a leg that also has an undisrupted alternative service | **Possible impact** |
 
 4. Combine the matches into one classification: **No reported disruption · Possible impact · Minor disruption · Major disruption · Suspended or unavailable · Unable to check**.
 5. Explain the result in a sentence, show TfL's own wording and validity period, and keep the source (line status or Journey Planner).
 
 Rules that protect accuracy:
+
+- When a section resolves and the route's stops are **not** inside it, no issue is raised, but a note says so ("…That's not the part of the line this route uses."). If the leg's stops aren't known (fewer than three), matching falls back to *possible impact*. A section is only treated as resolved when **every** station name in it is found on one branch of the line.
 
 - "No reported disruption found" is never presented as a guarantee.
 - If line status can't be fetched, the result is **Unable to check**, never "Good service". A station notice on its own doesn't override this.
@@ -202,6 +217,8 @@ The dashboard checks each journey's **usual route** (saved as a small snapshot o
 | Stop search and stop details | 24 h | up to 7 days | Rarely change |
 | Arrivals | 20 s | **never** | Stale predictions are worse than none |
 | Nearby (coordinates rounded to about 100 m) | 10 min | up to 1 h | Stops don't move |
+| Route sequences | 24 h | up to 7 days | Timetabled topology |
+| Planned works (date-range status) | 30 min | up to 30 min, flagged | Planned in advance |
 
 **Upstream resilience** (`client.ts`): an 8 s timeout (12 s for the Journey Planner), and up to two retries with exponential backoff and jitter for timeouts, network errors, 5xx and real rate limits (429). 404 and invalid-key responses aren't retried.
 
@@ -298,13 +315,14 @@ Notes for production:
 
 ## Known limitations and next steps
 
-- **Section-level precision.** TfL line status rarely lists affected stops, so "between A and B" disruptions are shown as *possible impact*. Next step: fetch `/Line/{id}/Route/Sequence/{direction}` and test whether the route's stops fall inside the named section.
+- **Section-level precision.** Sections are resolved from TfL's wording, which isn't a structured field. Unusual phrasing, or a bus section, falls back to *possible impact*. Loops and branches are handled by checking each ordered route separately.
+- **Departures direction** is only filtered on rail modes with a route sequence and a known next stop. Otherwise all directions are shown and labelled as such.
+- **Usual times** are a per-device preference (stored locally). There are no push notifications yet, so "Up next" only shows while the app is open.
 - **The usual route is a snapshot of lines and stops.** If TfL permanently changes how a journey is routed, the snapshot can drift. Opening the journey shows current options and lets you update it.
 - **Bus disruptions** mostly appear as "Special Service" (diversions). These are shown as *possible impact* because the affected stops usually aren't given.
 - **Times:** Journey Planner times are shown as TfL returns them (London local time). We don't adjust them.
 - **Shared cache and rate limiting** for multi-instance deployments (Redis or Upstash).
 - **Accessibility:** follows ARIA patterns for combobox, dialog, switches and live regions, with skip link, focus rings, reduced motion, and status that never relies on colour alone. A full audit with a screen reader user is still recommended.
-- **Planned works ahead:** only current statuses are used for matching. A "coming up this weekend" view could use `/Line/{ids}/Status/{startDate}/to/{endDate}`.
 - **PWA and offline shell**, and step-free accessibility preferences (`accessibilityPreference`) for journey planning.
 
 ## Product decisions

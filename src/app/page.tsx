@@ -24,6 +24,11 @@ export default function HomePage() {
   const list = useSavedJourneys();
   const { byJourney, status } = useSavedJourneyStatuses(list);
 
+  // Journeys whose usual time is coming up go first.
+  const ordered = [...list].sort(
+    (a, b) => (byJourney[a.id]?.upNextAt?.getTime() ?? Infinity) - (byJourney[b.id]?.upNextAt?.getTime() ?? Infinity),
+  );
+
   const affected = list.filter((j) => {
     const a = byJourney[j.id]?.assessment;
     return a && IMPACT_RANK[a.impact] >= IMPACT_RANK.minor;
@@ -80,7 +85,7 @@ export default function HomePage() {
               </div>
             )}
             <div className="grid gap-3 lg:grid-cols-2">
-              {list.map((j) => (
+              {ordered.map((j) => (
                 <JourneyCard key={j.id} journey={j} status={byJourney[j.id]} loading={status.loading} />
               ))}
             </div>

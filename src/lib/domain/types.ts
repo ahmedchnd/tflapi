@@ -28,6 +28,8 @@ export interface Location {
   lon?: number;
 }
 
+import type { SectionInfo } from "./sections";
+
 /** Normalised severity bucket for a single TfL line status entry. */
 export type StatusLevel = "good" | "info" | "minor" | "major" | "suspended" | "unknown";
 
@@ -50,6 +52,10 @@ export interface LineStatusEntry {
   isNow: boolean;
   /** TfL disruption category, e.g. "RealTime", "PlannedWork", "Information". */
   category?: string;
+  /** Every validity period TfL gives (planned works can have several). */
+  periods?: Array<{ from?: string; to?: string; isNow?: boolean }>;
+  /** Stops inside the affected section, worked out from TfL's wording + route sequences. */
+  section?: SectionInfo;
 }
 
 export interface LineStatus {
@@ -167,7 +173,17 @@ export interface RouteSnapshot {
     lineNames: string[];
     stopIds: string[];
     summary: string;
+    /** TfL's estimate when the route was saved (used for walking time before boarding). */
+    durationMinutes?: number;
   }>;
+}
+
+/** When the user usually makes a journey, in London time. */
+export interface JourneySchedule {
+  /** ISO weekdays: 1 = Monday … 7 = Sunday. */
+  days: number[];
+  /** "HH:MM", 24-hour London time. */
+  time: string;
 }
 
 export interface SavedJourney {
@@ -187,6 +203,7 @@ export interface SavedJourney {
   /** Other options seen when the journey was saved/refreshed (max 3). */
   otherRoutes?: RouteSnapshot[];
   routeSnapshotAt?: string;
+  schedule?: JourneySchedule;
 }
 
 export interface Arrival {

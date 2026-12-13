@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useApi, useStore } from "@/lib/client/hooks";
 import type { JourneyPlanData } from "@/lib/domain/api-types";
 import { modeLabel } from "@/lib/domain/status";
-import type { Location, SavedJourney } from "@/lib/domain/types";
+import type { JourneySchedule, Location, SavedJourney } from "@/lib/domain/types";
 import { journeys, snapshotFromOption, validateInput } from "@/lib/storage/journeys";
 import { settings } from "@/lib/storage/prefs";
 import { SwapIcon } from "./icons";
@@ -15,10 +15,14 @@ import { ErrorState, Freshness, LoadingList, Warnings } from "./states";
 
 export const MODE_CHOICES = ["tube", "bus", "overground", "elizabeth-line", "dlr", "tram", "national-rail", "river-bus", "cable-car"];
 
-export function planUrl(from: Location, to: Location, modes: string[], pref?: string) {
+export function planUrl(from: Location, to: Location, modes: string[], pref?: string, at?: { date: string; time: string }) {
   const p = new URLSearchParams({ from: from.plannerId, to: to.plannerId });
   if (modes.length) p.set("modes", modes.join(","));
   if (pref) p.set("pref", pref);
+  if (at) {
+    p.set("date", at.date);
+    p.set("time", at.time);
+  }
   return `/api/journey?${p.toString()}`;
 }
 
@@ -52,6 +56,67 @@ export function ModePicker({ value, onChange, legend }: { value: string[]; onCha
   );
 }
 
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function ScheduleFields({
+  enabled,
+  onEnabled,
+  days,
+  onDays,
+  time,
+  onTime,
+}: {
+  enabled: boolean;
+  onEnabled: (v: boolean) => void;
+  days: number[];
+  onDays: (d: number[]) => void;
+  time: string;
+  onTime: (t: string) => void;
+}) {
+  return (
+    <fieldset className="space-y-3">
+      <legend className="label">When do you usually travel? <span className="font-normal text-muted">(optional)</span></legend>
+      <p className="-mt-1 text-xs text-muted">
+        We&apos;ll put this journey first with live departures when it&apos;s coming up, and warn you about planned works that overlap it.
+      </p>
+      <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" className="h-5 w-5 accent-[var(--color-brand)]" checked={enabled} onChange={(e) => onEnabled(e.target.checked)} />
+        I make this journey at a regular time
+      </label>
+      {enabled && (
+        <>
+          <div role="group" aria-label="Days" className="flex flex-wrap gap-1.5">
+            {DAY_LABELS.map((label, i) => {
+              const d = i + 1;
+              const on = days.includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onDays(on ? days.filter((x) => x !== d) : [...days, d].sort())}
+                  className={`min-h-10 min-w-12 rounded-xl border px-2 text-sm font-semibold ${on ? "border-brand bg-brand-soft text-brand-strong" : "border-line bg-surface"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            <button type="button" className="btn-ghost min-h-10 px-2 text-xs" onClick={() => onDays([1, 2, 3, 4, 5])}>
+              Weekdays
+            </button>
+          </div>
+          <div>
+            <label htmlFor="journey-time" className="label">
+              Usual departure time
+            </label>
+            <input id="journey-time" type="time" className="input w-40" value={time} onChange={(e) => onTime(e.target.value)} />
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 export function JourneyForm({ existing }: { existing?: SavedJourney }) {
   const router = useRouter();
   const prefs = useStore(settings);
@@ -61,6 +126,9 @@ export function JourneyForm({ existing }: { existing?: SavedJourney }) {
   const [name, setName] = useState(existing?.name ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [pinned, setPinned] = useState(existing?.pinned ?? false);
+  const [scheduleOn, setScheduleOn] = useState(Boolean(existing?.schedule));
+  const [days, setDays] = useState<number[]>(existing?.schedule?.days ?? [1, 2, 3, 4, 5]);
+  const [time, setTime] = useState(existing?.schedule?.time ?? "08:30");
   const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [showModes, setShowModes] = useState((existing?.modes.length ?? prefs.defaultModes.length) > 0);
@@ -94,7 +162,15 @@ export function JourneyForm({ existing }: { existing?: SavedJourney }) {
       setFormError(!origin ? "Choose a starting point from the suggestions." : "Choose a destination from the suggestions.");
       return;
     }
-    const input = { origin, destination, name, notes, modes, pinned };
+    let schedule: JourneySchedule | null = null;
+    if (scheduleOn) {
+      if (days.length === 0 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        setFormError("Choose at least one day and a time, or untick the regular time option.");
+        return;
+      }
+      schedule = { days, time };
+    }
+    const input = { origin, destination, name, notes, modes, pinned, schedule };
     const err = validateInput(input);
     if (err) {
       setFormError(err);
@@ -234,7 +310,7 @@ export function JourneyForm({ existing }: { existing?: SavedJourney }) {
 
       <section className="card space-y-4 p-4 sm:p-5" aria-labelledby="details-heading">
         <h2 id="details-heading" className="section-title">
-          {url ? "3." : "2."} Name it
+          {url ? "3." : "2."} Name it and set your usual time
         </h2>
         <div>
           <label htmlFor="journey-name" className="label">
@@ -248,6 +324,7 @@ export function JourneyForm({ existing }: { existing?: SavedJourney }) {
           </label>
           <textarea id="journey-notes" className="input min-h-20 py-2" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
+        <ScheduleFields enabled={scheduleOn} onEnabled={setScheduleOn} days={days} onDays={setDays} time={time} onTime={setTime} />
         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
           <input type="checkbox" className="h-5 w-5 accent-[var(--color-brand)]" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
           Pin to the top of my list

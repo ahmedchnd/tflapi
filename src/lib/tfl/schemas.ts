@@ -186,3 +186,16 @@ export const StopPointSchema: z.ZodType<RawStopPoint> = z.lazy(() =>
 export const StopPointsResponseSchema = z.object({
   stopPoints: z.array(z.unknown()).nullish(),
 });
+
+/** GET /Line/{id}/Route/Sequence/{direction} → RouteSequence */
+export const RouteSequenceSchema = z.object({
+  lineId: z.string(),
+  stopPointSequences: z
+    .array(
+      z.object({
+        stopPoint: z.array(z.object({ id: z.string(), name: str, topMostParentId: str })).nullish(),
+      }),
+    )
+    .nullish(),
+  orderedLineRoutes: z.array(z.object({ name: str, naptanIds: z.array(z.string()).nullish() })).nullish(),
+});

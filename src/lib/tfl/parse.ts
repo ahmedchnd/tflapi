@@ -23,12 +23,14 @@ import {
   LineStatusEntrySchema,
   MatchedStopSchema,
   PredictionSchema,
+  RouteSequenceSchema,
   SearchResponseSchema,
   StopPointSchema,
   StopPointsResponseSchema,
   type RawStopPoint,
 } from "./schemas";
 import { z } from "zod";
+import type { RouteSequence } from "@/lib/domain/sections";
 
 export class ParseError extends Error {
   constructor(message: string) {
@@ -74,6 +76,7 @@ export function parseLineStatuses(json: unknown): LineStatus[] {
         validTo: current?.toDate ?? undefined,
         isNow: periods.length === 0 ? true : periods.some((p) => p.isNow !== false),
         category: s.disruption?.category ?? undefined,
+        periods: periods.map((p) => ({ from: p.fromDate ?? undefined, to: p.toDate ?? undefined, isNow: p.isNow ?? undefined })),
       };
     });
     // TfL sometimes repeats the same status text; keep one of each.
@@ -326,4 +329,34 @@ export function parseNearby(json: unknown): StopSummary[] {
     .map(toStopSummary)
     .filter((s): s is StopSummary => s !== null)
     .sort((a, b) => (a.distanceMetres ?? 0) - (b.distanceMetres ?? 0));
+}
+
+// ---------------------------------------------------------------- Route sequences
+
+/**
+ * Accepts TfL's RouteSequence response, or the trimmed fixture shape
+ * ({ lineId, stations: [{id,name,parentId}], orderedLineRoutes }).
+ */
+export function parseRouteSequence(json: unknown): RouteSequence {
+  const fixture = json as { lineId?: string; stations?: Array<{ id: string; name: string; parentId?: string | null }>; orderedLineRoutes?: Array<{ name: string; naptanIds: string[] }> };
+  if (fixture?.stations?.[0] && "parentId" in fixture.stations[0] && fixture.orderedLineRoutes) {
+    return { lineId: fixture.lineId ?? "", stations: fixture.stations, routes: fixture.orderedLineRoutes };
+  }
+  const r = RouteSequenceSchema.safeParse(json);
+  if (!r.success) throw new ParseError("Unexpected route sequence response");
+  const stations = new Map<string, { id: string; name: string; parentId?: string | null }>();
+  for (const seq of r.data.stopPointSequences ?? []) {
+    for (const p of seq.stopPoint ?? []) {
+      if (!stations.has(p.id)) {
+        stations.set(p.id, { id: p.id, name: clean(p.name) ?? p.id, parentId: p.topMostParentId && p.topMostParentId !== p.id ? p.topMostParentId : null });
+      }
+    }
+  }
+  return {
+    lineId: r.data.lineId,
+    stations: [...stations.values()],
+    routes: (r.data.orderedLineRoutes ?? [])
+      .filter((o) => o.naptanIds?.length)
+      .map((o) => ({ name: clean(o.name)?.replace(/&harr;/g, "↔") ?? "", naptanIds: o.naptanIds as string[] })),
+  };
 }

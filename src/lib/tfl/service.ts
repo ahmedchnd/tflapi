@@ -10,8 +10,11 @@
  *   GET /StopPoint/{id}
  *   GET /StopPoint/{id}/Arrivals
  *   GET /StopPoint?lat&lon&stopTypes&radius&modes
+ *   GET /Line/{id}/Route/Sequence/outbound
+ *   GET /Line/{ids}/Status/{startDate}/to/{endDate}
  */
 import "server-only";
+import { legDirection, resolveSection, type RouteSequence } from "@/lib/domain/sections";
 import type { Arrival, LineStatus, Location, RouteOption, StopSummary } from "@/lib/domain/types";
 import { cache, TTL } from "./cache";
 import { tflRequest, TflError } from "./client";
@@ -22,6 +25,7 @@ import {
   parseItinerary,
   parseLineStatuses,
   parseNearby,
+  parseRouteSequence,
   parseStopDetail,
   parseStopSearch,
   ParseError,
@@ -124,10 +128,152 @@ export async function getStatusByLineIds(ids: string[]): Promise<ServiceResult<L
     ),
   );
   return {
-    data: results.flatMap((r) => r.data),
+    data: await enrichSections(results.flatMap((r) => r.data)),
     fetchedAt: new Date(Math.min(...results.map((r) => r.fetchedAt.getTime()))),
     stale: results.some((r) => r.stale),
     source: results[0].source,
+  };
+}
+
+// ------------------------------------------------------------------ Sections & planned works
+
+/** Modes whose disruption wording names stations on an ordered route. */
+const SECTION_MODES = new Set(["tube", "overground", "elizabeth-line", "dlr", "tram"]);
+
+export async function getRouteSequence(lineId: string): Promise<RouteSequence> {
+  const r = await load(
+    `sequence:${lineId}`,
+    TTL.sequence,
+    async () => {
+      const res = await tflRequest(`/Line/${encodeURIComponent(lineId)}/Route/Sequence/outbound`, {}, { retries: 1 });
+      return wrapParse(() => parseRouteSequence(res.body));
+    },
+    () => demo.sequence(lineId),
+  );
+  return r.data;
+}
+
+/**
+ * Attach resolved sections (stops between "A and B", closed stations) to
+ * status entries whose wording names them. Failures leave entries unchanged,
+ * so matching falls back to the cautious "possible impact" rules.
+ */
+export async function enrichSections(lines: LineStatus[]): Promise<LineStatus[]> {
+  const needs = (l: LineStatus) =>
+    SECTION_MODES.has(l.modeName) &&
+    l.statuses.some((e) => e.level !== "good" && e.reason && /\bbetween\b|\bclosed\b/i.test(e.reason));
+  const ids = [...new Set(lines.filter(needs).map((l) => l.lineId))];
+  if (ids.length === 0) return lines;
+  const seqs = new Map<string, RouteSequence>();
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        seqs.set(id, await getRouteSequence(id));
+      } catch {
+        /* leave unresolved */
+      }
+    }),
+  );
+  return lines.map((l) => {
+    const seq = seqs.get(l.lineId);
+    if (!seq) return l;
+    return { ...l, statuses: l.statuses.map((e) => (e.level === "good" ? e : { ...e, section: resolveSection(e.reason, seq) })) };
+  });
+}
+
+function isoDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Statuses for the next `days` days, including planned works and announced events. */
+export async function getUpcomingByLineIds(ids: string[], days = 7): Promise<ServiceResult<LineStatus[]>> {
+  const sorted = [...new Set(ids)].sort();
+  const from = new Date();
+  const to = new Date(from.getTime() + days * 86_400_000);
+  const chunks: string[][] = [];
+  for (let i = 0; i < sorted.length; i += 20) chunks.push(sorted.slice(i, i + 20));
+  const results = await Promise.all(
+    chunks.map((chunk) =>
+      load(
+        `upcoming:${chunk.join(",")}:${isoDate(from)}:${days}`,
+        TTL.upcoming,
+        async () => {
+          const res = await tflRequest(
+            `/Line/${chunk.map(encodeURIComponent).join(",")}/Status/${isoDate(from)}/to/${isoDate(to)}`,
+          );
+          return wrapParse(() => parseLineStatuses(res.body));
+        },
+        () => demo.upcoming(chunk),
+      ),
+    ),
+  );
+  return {
+    data: await enrichSections(results.flatMap((r) => r.data)),
+    fetchedAt: new Date(Math.min(...results.map((r) => r.fetchedAt.getTime()))),
+    stale: results.some((r) => r.stale),
+    source: results[0]?.source ?? "tfl",
+  };
+}
+
+export async function getUpcomingByModes(modes: string[], days = 7): Promise<ServiceResult<LineStatus[]>> {
+  const current = await getStatusByModes(modes);
+  return getUpcomingByLineIds(current.data.map((l) => l.lineId), days);
+}
+
+// ------------------------------------------------------------------ Departures
+
+export interface Departures {
+  stopId: string;
+  lineIds: string[];
+  direction: "inbound" | "outbound" | null;
+  /** True when arrivals were narrowed to the direction this journey travels. */
+  directionFiltered: boolean;
+  arrivals: Arrival[];
+}
+
+/**
+ * Next departures from where a journey's first ride starts, on the lines it
+ * uses, in the direction it travels (worked out from the route sequence).
+ */
+export async function getDepartures(
+  stopId: string,
+  lineIds: string[],
+  opts: { nextStopId?: string; mode?: string } = {},
+): Promise<ServiceResult<Departures>> {
+  const arrivalsResult = await load(
+    `arrivals:${stopId}`,
+    TTL.arrivals,
+    async () => {
+      const res = await tflRequest(`/StopPoint/${encodeURIComponent(stopId)}/Arrivals`, {}, { retries: 1 });
+      return wrapParse(() => parseArrivals(res.body));
+    },
+    () => demo.arrivals(stopId),
+  );
+
+  let direction: Departures["direction"] = null;
+  if (opts.nextStopId && opts.mode && SECTION_MODES.has(opts.mode)) {
+    for (const id of lineIds) {
+      try {
+        direction = legDirection(await getRouteSequence(id), stopId, opts.nextStopId);
+      } catch {
+        direction = null;
+      }
+      if (direction) break;
+    }
+  }
+  const onLines = arrivalsResult.data.filter((a) => lineIds.includes(a.lineId));
+  const filtered = direction ? onLines.filter((a) => !a.direction || a.direction === direction) : onLines;
+  return {
+    data: {
+      stopId,
+      lineIds,
+      direction,
+      directionFiltered: Boolean(direction) && onLines.some((a) => a.direction),
+      arrivals: filtered.slice(0, 8),
+    },
+    fetchedAt: arrivalsResult.fetchedAt,
+    stale: arrivalsResult.stale,
+    source: arrivalsResult.source,
   };
 }
 
@@ -166,6 +312,9 @@ export interface PlanRequest {
   to: string;
   modes?: string[];
   preference?: JourneyPreference;
+  /** yyyyMMdd and HHmm in London time; omit to plan for now. */
+  date?: string;
+  time?: string;
 }
 
 export type PlanResult =
@@ -174,14 +323,20 @@ export type PlanResult =
 
 export async function planJourney(req: PlanRequest): Promise<ServiceResult<PlanResult>> {
   const modes = req.modes && req.modes.length > 0 ? [...new Set([...req.modes, "walking"])].sort() : undefined;
-  const key = `journey:${req.from}|${req.to}|${modes?.join(",") ?? "*"}|${req.preference ?? ""}`;
+  const key = `journey:${req.from}|${req.to}|${modes?.join(",") ?? "*"}|${req.preference ?? ""}|${req.date ?? ""}${req.time ?? ""}`;
   return load<PlanResult>(
     key,
     TTL.journey,
     async () => {
       const res = await tflRequest(
         `/Journey/JourneyResults/${encodeURIComponent(req.from)}/to/${encodeURIComponent(req.to)}`,
-        { mode: modes?.join(","), journeyPreference: req.preference },
+        {
+          mode: modes?.join(","),
+          journeyPreference: req.preference,
+          date: req.date,
+          time: req.time,
+          timeIs: req.date || req.time ? "Departing" : undefined,
+        },
         { acceptStatuses: [300], timeoutMs: 12000 },
       );
       if (res.status === 300) {

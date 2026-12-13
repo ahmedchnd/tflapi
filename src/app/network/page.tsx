@@ -38,9 +38,12 @@ function LineRow({ line }: { line: LineStatus }) {
             <span className="text-xs text-muted">{modeLabel(line.modeName)}</span>
           </span>
           <span className="flex flex-wrap items-center gap-1.5">
-            {shown.map((s, i) => (
-              <LevelBadge key={i} level={s.level} text={s.description} />
-            ))}
+            {/* TfL can list the same status once per date range; show each badge once. */}
+            {shown
+              .filter((s, i) => shown.findIndex((o) => o.description === s.description && o.level === s.level) === i)
+              .map((s, i) => (
+                <LevelBadge key={i} level={s.level} text={s.description} />
+              ))}
             {hasDetail && <span className="text-xs font-semibold text-brand group-open:hidden">Details</span>}
           </span>
         </summary>
@@ -56,6 +59,8 @@ function LineRow({ line }: { line: LineStatus }) {
                     {s.category ? ` · ${s.category === "PlannedWork" ? "Planned work" : s.category === "RealTime" ? "Live incident" : s.category}` : ""}
                     {s.validFrom && ` · from ${dateTime(s.validFrom)}`}
                     {s.validTo && ` until ${dateTime(s.validTo)}`}
+                    {(s.periods?.length ?? 0) > 1 && ` (+${(s.periods?.length ?? 1) - 1} more dates)`}
+                    {s.section?.resolved && ` · affects stations ${s.section.text}`}
                   </p>
                 </div>
               ))}
@@ -72,12 +77,24 @@ function NetworkView() {
   const [onlyIssues, setOnlyIssues] = useState(params.get("filter") === "disrupted");
   const [query, setQuery] = useState("");
 
-  const modes = filter === "all" ? RAIL_MODES : filter;
-  const { data, meta, error, loading, refreshing, refresh } = useApi<LineStatus[]>(`/api/status?modes=${modes}`, {
-    refreshIntervalMs: 120_000,
-  });
-
+  const [view, setView] = useState<"now" | "planned">("now");
   const isBus = filter === "bus";
+  const planned = view === "planned" && !isBus;
+  const modes = filter === "all" ? RAIL_MODES : filter;
+  const { data: raw, meta, error, loading, refreshing, refresh } = useApi<LineStatus[]>(
+    `/api/status?modes=${modes}${planned ? "&upcoming=7" : ""}`,
+    { refreshIntervalMs: planned ? 30 * 60_000 : 120_000 },
+  );
+
+  // In the planned view, keep only changes that aren't in effect yet.
+  const data = useMemo(() => {
+    if (!raw || !planned) return raw;
+    return raw
+      .map((l) => ({ ...l, statuses: l.statuses.filter((e) => !e.isNow && e.level !== "good") }))
+      .filter((l) => l.statuses.length > 0)
+      .map((l) => ({ ...l, worstLevel: l.statuses.reduce((w, e) => (LEVEL_RANK[e.level] > LEVEL_RANK[w] ? e.level : w), "good" as LineStatus["worstLevel"]) }));
+  }, [raw, planned]);
+
   const lines = useMemo(() => {
     let l = [...(data ?? [])];
     if (onlyIssues || (isBus && !query)) l = l.filter((x) => x.worstLevel !== "good");
@@ -120,6 +137,27 @@ function NetworkView() {
         ))}
       </div>
 
+      {!isBus && (
+        <div role="group" aria-label="Time" className="flex gap-2">
+          {(
+            [
+              ["now", "Now"],
+              ["planned", "Planned · next 7 days"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={view === k}
+              onClick={() => setView(k)}
+              className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${view === k ? "border-ink bg-ink text-white" : "border-line bg-surface"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
           <input type="checkbox" className="h-5 w-5 accent-[var(--color-brand)]" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
@@ -156,7 +194,11 @@ function NetworkView() {
       {data && (
         <section className="card px-4 py-1" aria-label="Lines">
           <p className="border-b border-line py-2 text-sm font-semibold" aria-live="polite">
-            {counts.issues === 0
+            {planned
+              ? counts.total === 0
+                ? "No planned changes announced for these lines in the next 7 days."
+                : `Planned changes on ${counts.total} line${counts.total === 1 ? "" : "s"} in the next 7 days.`
+              : counts.issues === 0
               ? `No disruption reported on ${counts.total} ${isBus ? "routes" : "lines"}.`
               : `${counts.issues} of ${counts.total} ${isBus ? "routes" : "lines"} with reported issues.`}
           </p>
