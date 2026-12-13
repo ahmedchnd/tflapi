@@ -80,6 +80,10 @@ function MyLinesSummary({ chosen }: { chosen: MyLine[] }) {
         (b.status ? LEVEL_RANK[b.status.worstLevel] : -1) - (a.status ? LEVEL_RANK[a.status.worstLevel] : -1) || a.i - b.i,
     );
   const withIssues = rows.filter((r) => r.status && r.status.worstLevel !== "good").length;
+  // Buses run "routes", everything else "lines".
+  const buses = chosen.filter((c) => c.mode === "bus").length;
+  const noun = (n: number) =>
+    buses === 0 ? (n === 1 ? "line" : "lines") : buses === chosen.length ? (n === 1 ? "bus route" : "bus routes") : "lines and routes";
   const chosenIds = new Set(chosen.map((c) => c.id));
   const othersDisrupted = rail.data ? summarise(rail.data.filter((l) => !chosenIds.has(l.lineId))).disrupted.length : null;
 
@@ -92,10 +96,12 @@ function MyLinesSummary({ chosen }: { chosen: MyLine[] }) {
         <>
           <p className="text-base font-semibold">
             {withIssues === 0 ? (
-              <>No disruption reported on your {chosen.length === 1 ? "line" : `${chosen.length} lines`}.</>
+              <>No disruption reported on your {chosen.length === 1 ? noun(1) : `${chosen.length} ${noun(chosen.length)}`}.</>
+            ) : chosen.length === 1 ? (
+              <span className="text-major">Your {noun(1)} has reported issues.</span>
             ) : (
               <span className="text-major">
-                {withIssues} of your {chosen.length} line{chosen.length === 1 ? "" : "s"} {withIssues === 1 ? "has" : "have"} reported issues.
+                {withIssues} of your {chosen.length} {noun(chosen.length)} {withIssues === 1 ? "has" : "have"} reported issues.
               </span>
             )}
           </p>

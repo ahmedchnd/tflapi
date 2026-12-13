@@ -119,14 +119,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-10 md:pt-8">
+        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pb-8 pt-5 sm:px-6 md:pb-10 md:pt-8">
           <div className="hidden justify-end md:flex">
             <AlertBell />
           </div>
           {children}
         </main>
 
-        <footer className="mx-auto w-full max-w-5xl px-4 pb-28 text-xs text-muted sm:px-6 md:pb-6">
+        {/* Mobile: leave room for the fixed bottom nav (56px + safe area) and no more. */}
+        <footer className="mx-auto w-full max-w-5xl px-4 pb-[calc(4.5rem+env(safe-area-inset-bottom))] text-xs text-muted sm:px-6 md:pb-6">
           Independent app using TfL Open Data. Not affiliated with TfL. Powered by TfL Open Data; contains OS data ©
           Crown copyright and database rights.
         </footer>
