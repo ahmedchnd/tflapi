@@ -13,8 +13,8 @@ const nextConfig: NextConfig = {
   // Don't let `next dev` write AGENTS.md into the repo.
   agentRules: false,
   experimental: { agentUpgrade: false },
-  // Dev-only Next.js indicator: keep it clear of the bottom nav and the alerts bell.
-  devIndicators: { position: "top-left" },
+  // Hide the dev-only Next.js indicator (errors still show as a full-screen overlay).
+  devIndicators: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
