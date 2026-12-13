@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { RAIL_MODES } from "@/components/NetworkSummary";
 import { ErrorState, Freshness, LoadingList, PageHeader } from "@/components/states";
-import { LevelBadge, LineChip } from "@/components/status";
+import { LevelBadge, LineChip, LiveDot } from "@/components/status";
 import { useApi } from "@/lib/client/hooks";
 import { LEVEL_RANK, modeLabel } from "@/lib/domain/status";
 import type { LineStatus } from "@/lib/domain/types";
@@ -46,6 +46,7 @@ function LineRow({ line, planned }: { line: LineStatus; planned: boolean }) {
               .map((s, i) => (
                 <LevelBadge key={i} level={s.level} text={s.description} />
               ))}
+            {!planned && line.worstLevel !== "good" && shown.length > 0 && <LiveDot />}
             {hasDetail && <span className="text-xs font-semibold text-brand group-open:hidden">Details</span>}
           </span>
         </summary>

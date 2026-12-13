@@ -173,3 +173,13 @@ test("a stop page links to its location in Google Maps", async ({ page }) => {
   await expect(maps).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=51\.\d+,-0\.\d+$/);
   await expect(maps).toHaveAttribute("target", "_blank");
 });
+
+test("current issues are marked live and long notices expand", async ({ page }) => {
+  await page.goto("/");
+  const card = page.locator("section[aria-labelledby=network-heading]");
+  await expect(card.getByTitle("Happening now, according to TfL").first()).toBeVisible();
+  const more = card.getByRole("button", { name: "See more" }).first();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(card.getByRole("button", { name: "See less" })).toHaveAttribute("aria-expanded", "true");
+});

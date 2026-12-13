@@ -7,7 +7,8 @@ import { useApi, useHydrated, useStore } from "@/lib/client/hooks";
 import { myLines, type MyLine } from "@/lib/storage/prefs";
 import { ChevronRight } from "./icons";
 import { ErrorState, Freshness, Skeleton } from "./states";
-import { LevelBadge, LineChip } from "./status";
+import { ExpandableText } from "./ExpandableText";
+import { LevelBadge, LineChip, LiveDot } from "./status";
 
 export const RAIL_MODES = "tube,overground,elizabeth-line,dlr,tram,cable-car,river-bus";
 
@@ -113,16 +114,19 @@ function MyLinesSummary({ chosen }: { chosen: MyLine[] }) {
                   </div>
                   <div className="min-w-0 flex-1">
                     {status ? (
-                      <LevelBadge level={status.worstLevel} text={entry?.description} />
+                      <span className="flex flex-wrap items-center gap-2">
+                        <LevelBadge level={status.worstLevel} text={entry?.description} />
+                        {!good && entry && <LiveDot />}
+                      </span>
                     ) : (
                       <span className="text-sm text-muted">No status from TfL for this line right now.</span>
                     )}
-                    {!good && entry?.reason && <p className="mt-1 line-clamp-2 text-sm text-ink-soft">{entry.reason}</p>}
+                    {!good && entry?.reason && <ExpandableText text={entry.reason} className="mt-1 text-sm text-ink-soft" />}
                     {planned && (
-                      <p className="mt-1 line-clamp-2 text-xs text-muted">
-                        Coming up: {planned.description}
-                        {planned.reason ? ` · ${planned.reason}` : ""}
-                      </p>
+                      <ExpandableText
+                        text={`Coming up: ${planned.description}${planned.reason ? ` · ${planned.reason}` : ""}`}
+                        className="mt-1 text-xs text-muted"
+                      />
                     )}
                   </div>
                 </li>
@@ -187,8 +191,11 @@ function AllLinesSummary() {
                         <span className="text-xs text-muted">{modeLabel(l.modeName)}</span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <LevelBadge level={l.worstLevel} text={entry?.description} />
-                        {entry?.reason && <p className="mt-1 line-clamp-2 text-sm text-ink-soft">{entry.reason}</p>}
+                        <span className="flex flex-wrap items-center gap-2">
+                          <LevelBadge level={l.worstLevel} text={entry?.description} />
+                          <LiveDot />
+                        </span>
+                        {entry?.reason && <ExpandableText text={entry.reason} className="mt-1 text-sm text-ink-soft" />}
                       </div>
                     </li>
                   );

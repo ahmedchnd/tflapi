@@ -70,3 +70,17 @@ export function LineChip({ id, name, mode }: { id?: string; name: string; mode?:
     </span>
   );
 }
+
+/** Pulsing red "LIVE" marker for an issue TfL reports as happening right now. Motion stops under prefers-reduced-motion. */
+export function LiveDot({ label = "Live" }: { label?: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-suspended" title="Happening now, according to TfL">
+      <span aria-hidden className="relative flex h-2.5 w-2.5">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-suspended opacity-60" />
+        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-suspended" />
+      </span>
+      {label}
+      <span className="sr-only">: happening now</span>
+    </span>
+  );
+}
